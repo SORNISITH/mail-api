@@ -71,6 +71,9 @@ func TestSend(t *testing.T) {
 		t.Fatal(err)
 	}
 	session := <-got
+	if !strings.HasPrefix(session, "EHLO example.com\r\n") {
+		t.Fatal(session)
+	}
 	if !strings.Contains(session, "RCPT TO:<user@example.com>") || strings.Count(session, "RCPT") != 1 {
 		t.Fatal(session)
 	}

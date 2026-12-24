@@ -189,6 +189,9 @@ func (m *Module) deliver(ctx context.Context, to string, body []byte) error {
 	if err != nil {
 		return err
 	}
+	if err := client.Hello(m.from.Address[strings.LastIndex(m.from.Address, "@")+1:]); err != nil {
+		return err
+	}
 	if ok, _ := client.Extension("STARTTLS"); ok && !implicit {
 		if err := client.StartTLS(secure); err != nil {
 			return err
