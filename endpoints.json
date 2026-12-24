@@ -1,0 +1,3 @@
+[
+  {"method": "POST", "path": "/api/mail/test", "label": "Send a test email (demo)", "description": "To your own address, needs perm:manage.", "expect_status": 401, "expect_body": "\"authenticated\":false"}
+]
