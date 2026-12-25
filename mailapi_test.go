@@ -2,7 +2,9 @@ package mailapi
 
 import (
 	"bufio"
+	"bytes"
 	"context"
+	"encoding/base64"
 	"io"
 	"mime"
 	"mime/multipart"
@@ -99,6 +101,48 @@ func TestSend(t *testing.T) {
 		if strings.ReplaceAll(string(body), "\r\n", "\n") != want {
 			t.Fatalf("part = %q, want %q", body, want)
 		}
+	}
+}
+
+func TestFiles(t *testing.T) {
+	from, to := &mail.Address{Address: "app@example.com"}, &mail.Address{Address: "user@example.com"}
+	data := bytes.Repeat([]byte("invoice \x00\xff"), 100)
+	body, err := build(from, to, Message{Text: "Hello", HTML: "<p>Hello</p>", Files: []File{{Name: "វិក្កយបត្រ\r\nBcc: x.pdf", Data: data}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	message, err := mail.ReadMessage(bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, params, _ := mime.ParseMediaType(message.Header.Get("Content-Type"))
+	parts := multipart.NewReader(message.Body, params["boundary"])
+	text, err := parts.NextPart()
+	if err != nil || !strings.HasPrefix(text.Header.Get("Content-Type"), "multipart/alternative") {
+		t.Fatal(text, err)
+	}
+	if inner, _ := io.ReadAll(text); !strings.Contains(string(inner), "<p>Hello</p>") {
+		t.Error("the text is gone: ", string(inner))
+	}
+	file, err := parts.NextPart()
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := io.ReadAll(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for line := range strings.SplitSeq(string(encoded), "\r\n") {
+		if len(line) > 76 {
+			t.Error("long line: ", len(line))
+		}
+	}
+	got, err := base64.StdEncoding.DecodeString(string(encoded)) // skips line breaks
+	if err != nil || !bytes.Equal(got, data) || file.Header.Get("Content-Type") != "application/pdf" || file.Header.Get("Bcc") != "" || !strings.HasPrefix(file.FileName(), "វិក្កយបត្រ") {
+		t.Error(err, len(got), file.Header)
+	}
+	if _, err := build(from, to, Message{Text: "x", Files: []File{{Name: "a", Type: "a\r\nBcc: x"}}}); err == nil {
+		t.Error("accepted a wrong type")
 	}
 }
 

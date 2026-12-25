@@ -51,6 +51,15 @@ jobs.Handle("mail", func(ctx context.Context, data []byte) error {
 err := jobs.Add(ctx, "mail", mailapi.Message{To: "user@example.com", Subject: "Welcome", Text: "Hello"})
 ```
 
+With files:
+
+```go
+err := mail.Send(ctx, mailapi.Message{
+	To: "user@example.com", Subject: "Your invoice", Text: "Thank you",
+	Files: []mailapi.File{{Name: "invoice.pdf", Data: pdf}},
+})
+```
+
 ## API
 
 - `mailapi.New(config Config) *Module`
@@ -59,9 +68,10 @@ err := jobs.Add(ctx, "mail", mailapi.Message{To: "user@example.com", Subject: "W
 - `(m *Module) Send(ctx context.Context, message Message) error`
 - `mailapi.Sender` interface: `Send(ctx, message) error`
 - `mailapi.LogSender`
+- `mailapi.File{Name, Type, Data}`
 
 ## Limits
 
-- One receiver for each message, no attachments.
+- One receiver for each message. Files: most email servers refuse more than about 20 MB.
 - `LogSender` writes the full text to the log: development only.
 - Escape user text in `HTML`: use `html/template`.

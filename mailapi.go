@@ -9,11 +9,14 @@ package mailapi
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/tls"
+	"encoding/base64"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"mime"
 	"mime/multipart"
@@ -23,6 +26,7 @@ import (
 	"net/smtp"
 	"net/textproto"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -34,6 +38,14 @@ type Message struct {
 	Subject string // "Welcome"
 	Text    string // "Hello"
 	HTML    string // "<p>Hello</p>" (optional)
+	Files   []File // []mailapi.File{{Name: "invoice.pdf", Data: pdf}} (optional)
+}
+
+// File [Public]: a file in an email.
+type File struct {
+	Name string // "invoice.pdf"
+	Type string // "application/pdf", from the name (default)
+	Data []byte
 }
 
 // Sender [Interface]: sends one email.
@@ -136,8 +148,19 @@ func build(from, to *mail.Address, message Message) ([]byte, error) {
 	domain := from.Address[strings.LastIndex(from.Address, "@")+1:]
 	parts := multipart.NewWriter(&out)
 	// Encoding the subject also removes line breaks, so it cannot add headers.
-	fmt.Fprintf(&out, "From: %s\r\nTo: %s\r\nSubject: %s\r\nDate: %s\r\nMessage-ID: <%s@%s>\r\nMIME-Version: 1.0\r\nContent-Type: multipart/alternative; boundary=%s\r\n\r\n",
-		from, to, mime.QEncoding.Encode("utf-8", message.Subject), time.Now().Format(time.RFC1123Z), rand.Text(), domain, parts.Boundary())
+	fmt.Fprintf(&out, "From: %s\r\nTo: %s\r\nSubject: %s\r\nDate: %s\r\nMessage-ID: <%s@%s>\r\nMIME-Version: 1.0\r\n",
+		from, to, mime.QEncoding.Encode("utf-8", message.Subject), time.Now().Format(time.RFC1123Z), rand.Text(), domain)
+	kind := "multipart/alternative; boundary=" + parts.Boundary()
+	var all *multipart.Writer
+	if len(message.Files) == 0 {
+		fmt.Fprintf(&out, "Content-Type: %s\r\n\r\n", kind)
+	} else {
+		all = multipart.NewWriter(&out)
+		fmt.Fprintf(&out, "Content-Type: multipart/mixed; boundary=%s\r\n\r\n", all.Boundary())
+		if _, err := all.CreatePart(textproto.MIMEHeader{"Content-Type": {kind}}); err != nil {
+			return nil, err
+		}
+	}
 	for _, part := range []struct{ kind, body string }{{"text/plain", message.Text}, {"text/html", message.HTML}} {
 		if part.body == "" {
 			continue
@@ -160,7 +183,45 @@ func build(from, to *mail.Address, message Message) ([]byte, error) {
 	if err := parts.Close(); err != nil {
 		return nil, err
 	}
-	return out.Bytes(), nil
+	if all == nil {
+		return out.Bytes(), nil
+	}
+	for _, file := range message.Files {
+		if err := attach(all, file); err != nil {
+			return nil, err
+		}
+	}
+	err := all.Close()
+	return out.Bytes(), err
+}
+
+// attach [Private]: writes one file.
+func attach(parts *multipart.Writer, file File) error {
+	kind := cmp.Or(file.Type, mime.TypeByExtension(filepath.Ext(file.Name)), "application/octet-stream")
+	kind, params, err := mime.ParseMediaType(kind)
+	if err != nil || file.Name == "" {
+		return fmt.Errorf("mail-api: file %q needs a Name and a Type like application/pdf", file.Name)
+	}
+	w, err := parts.CreatePart(textproto.MIMEHeader{
+		"Content-Type":              {mime.FormatMediaType(kind, params)},
+		"Content-Transfer-Encoding": {"base64"},
+		"Content-Disposition":       {mime.FormatMediaType("attachment", map[string]string{"filename": file.Name})},
+	})
+	if err != nil {
+		return err
+	}
+	text := base64.StdEncoding.EncodeToString(file.Data)
+	for len(text) > 0 { // an email line has 76 letters
+		n, end := min(76, len(text)), ""
+		if n < len(text) {
+			end = "\r\n"
+		}
+		if _, err := io.WriteString(w, text[:n]+end); err != nil {
+			return err
+		}
+		text = text[n:]
+	}
+	return nil
 }
 
 // deliver [Private]: sends the message to the SMTP server.
