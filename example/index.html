@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mail-api example</title>
+<style>
+body{margin:0;padding:1rem;font:16px/1.5 var(--nz-font,system-ui,sans-serif);background:var(--nz-bg,#f2f2f2);color:var(--nz-text,#222)}
+main{max-width:46rem;margin:auto;display:grid;gap:1rem}
+.bar{display:flex;justify-content:flex-end}
+.card{background:var(--nz-panel,#fff);border:var(--nz-border,1px solid #ccc);border-radius:var(--nz-round,0);padding:1rem;box-shadow:var(--nz-shadow,none)}
+input,textarea,button,select{font:inherit;padding:.4rem .6rem;border:1px solid var(--nz-line,#ccc);background:var(--nz-panel,#fff);color:var(--nz-text,#222);border-radius:var(--nz-round,0);box-sizing:border-box}
+input,textarea{width:100%}
+button{background:var(--nz-primary,#1f5fa8);color:var(--nz-on-primary,#fff);border-color:var(--nz-primary,#1f5fa8);cursor:pointer}
+pre{white-space:pre-wrap;word-break:break-word}
+.muted{color:var(--nz-muted,#636363)}
+</style>
+</head>
+<body>
+<main>
+<div class="bar">
+  <label>Theme <select onchange="location='/?theme='+this.value"><option value="">Default</option>{{range .Themes}}<option value="{{.Name}}" {{if eq .Name $.Theme.Name}}selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+</div>
+<h1>mail-api</h1>
+<p class="muted">Sends email through a fake in-memory Sender. No network or SMTP is used.</p>
+<form class="card" id="form">
+  <h2>Send a message</h2>
+  <p><input id="to" value="user@example.com" placeholder="To" required></p>
+  <p><input id="subject" value="Hello" placeholder="Subject" required></p>
+  <p><textarea id="text" rows="3" placeholder="Text" required>Hello from the demo.</textarea></p>
+  <p><button>Send</button> <span id="msg" role="status" class="muted"></span></p>
+</form>
+<div class="card">
+  <h2>Outbox</h2>
+  <pre id="out"></pre>
+</div>
+</main>
+<script>
+const out = document.getElementById('out'), msg = document.getElementById('msg')
+async function load() {
+  const res = await fetch('/api/outbox')
+  out.textContent = JSON.stringify(await res.json(), null, 2)
+}
+document.getElementById('form').onsubmit = async e => {
+  e.preventDefault()
+  const body = {
+    To: document.getElementById('to').value,
+    Subject: document.getElementById('subject').value,
+    Text: document.getElementById('text').value,
+  }
+  const res = await fetch('/api/send', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)})
+  msg.textContent = res.ok ? 'Sent to the in-memory outbox.' : 'Error: ' + (await res.json()).error
+  if (res.ok) load()
+}
+load()
+</script>
+</body>
+</html>
