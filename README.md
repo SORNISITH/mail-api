@@ -1,5 +1,7 @@
 # mail-api: Send emails from a Go app
 
+**[Example](https://sornisith.github.io/example/mail-api)**
+
 Sends text and HTML emails through any SMTP server. You can plug in your own sender, and there is one for development that only writes to the log.
 
 ## Configuration
